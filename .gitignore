@@ -8,3 +8,4 @@ dist/
 *.egg-info/
 data/
 .claude/
+llm_debug.txt

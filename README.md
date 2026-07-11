@@ -184,6 +184,19 @@ twtr-cleaner delete --type tweets \
 
 Defaults to a cheap model for each provider if `--llm-model` is omitted.
 
+#### Debugging LLM results
+
+Add `--debug-llm` to print a table for each batch showing exactly what the LLM decided and why:
+
+```bash
+twtr-cleaner delete --dry-run --type tweets \
+  --filter "anything embarrassing" \
+  --llm-provider openrouter \
+  --debug-llm
+```
+
+Useful for tuning your `--filter` description before running a real deletion.
+
 ### Combining filters
 
 ```bash

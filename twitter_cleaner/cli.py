@@ -87,7 +87,6 @@ def _common_delete_options(f):
     f = click.option(
         "--llm-api-key",
         default=None,
-        envvar=["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "OPENROUTER_API_KEY"],
         help="API key for the LLM provider (or set OPENAI_API_KEY / ANTHROPIC_API_KEY / OPENROUTER_API_KEY env var).",
     )(f)
     return f
@@ -133,23 +132,41 @@ def _parse_date_range(
     return dt_before, dt_after
 
 
+_PROVIDER_ENV_VARS = {
+    "openai": "OPENAI_API_KEY",
+    "anthropic": "ANTHROPIC_API_KEY",
+    "openrouter": "OPENROUTER_API_KEY",
+}
+
+
 def _build_llm_filter(
     provider: str | None,
     api_key: str | None,
     description: str | None,
     model: str | None,
+    debug: bool = False,
 ):
+    import os
+
     if not description:
         return None
     if not provider:
         raise click.ClickException("--llm-provider is required when using --filter.")
+
+    # If no key was passed explicitly, look up the provider-specific env var.
     if not api_key:
+        env_var = _PROVIDER_ENV_VARS.get(provider.lower())
+        if env_var:
+            api_key = os.environ.get(env_var)
+
+    if not api_key:
+        env_var = _PROVIDER_ENV_VARS.get(provider.lower(), "OPENAI_API_KEY / ANTHROPIC_API_KEY / OPENROUTER_API_KEY")
         raise click.ClickException(
-            "--llm-api-key (or OPENAI_API_KEY / ANTHROPIC_API_KEY / OPENROUTER_API_KEY env var) "
-            "is required when using --filter."
+            f"--llm-api-key (or {env_var} env var) is required when using --filter."
         )
+
     from twitter_cleaner.filters.llm_filter import build_llm_filter
-    return build_llm_filter(provider, api_key, model)
+    return build_llm_filter(provider, api_key, model, debug=debug)
 
 
 # ---------------------------------------------------------------------------
@@ -321,16 +338,18 @@ _PLURAL_TO_SINGULAR = {
     type=click.Choice(["tweets", "replies", "quotes", "retweets", "likes"], case_sensitive=False),
     help="Types to delete. Repeatable. Defaults to all five if omitted.",
 )
+@click.option("--debug-llm", is_flag=True, default=False,
+              help="Print each LLM batch result as a table — useful for tuning your --filter prompt.")
 @_common_delete_options
 def delete(
     types, dry_run, headless, stealth, min_delay, max_delay, before_date, after_date,
-    llm_description, llm_provider, llm_model, llm_api_key,
+    llm_description, llm_provider, llm_model, llm_api_key, debug_llm,
 ):
     """Delete your Twitter history. Use --type to target specific kinds."""
     _ensure_browser()
     cfg = _build_config(headless, dry_run, min_delay, max_delay, stealth=stealth)
     dt_before, dt_after = _parse_date_range(before_date, after_date)
-    llm = _build_llm_filter(llm_provider, llm_api_key, llm_description, llm_model)
+    llm = _build_llm_filter(llm_provider, llm_api_key, llm_description, llm_model, debug=debug_llm)
     item_types = [_PLURAL_TO_SINGULAR[t.lower()] for t in types] if types else None
     asyncio.run(_run_delete(cfg, item_types=item_types,
                             before_date=dt_before, after_date=dt_after,

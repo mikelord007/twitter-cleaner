@@ -1588,7 +1588,12 @@
             <tr>
               <td>--llm-api-key KEY</td>
               <td>env var</td>
-              <td>API key for the LLM provider. Falls back to env vars.</td>
+              <td>API key for the LLM provider. Falls back to the provider-specific env var (<code>OPENAI_API_KEY</code>, <code>ANTHROPIC_API_KEY</code>, or <code>OPENROUTER_API_KEY</code>).</td>
+            </tr>
+            <tr>
+              <td>--debug-llm</td>
+              <td>—</td>
+              <td>Print a table per batch showing each tweet and whether the LLM matched it. Useful for tuning your <code>--filter</code> prompt.</td>
             </tr>
           </tbody>
         </table>
@@ -1889,8 +1894,9 @@
             </div>
             <div class="trouble-a">
               <p>Be specific in your description. Vague prompts like <em>"bad tweets"</em> tend to match everything. Try something like <em>"tweets expressing strong political opinions"</em> or <em>"self-promotional posts about my side project"</em>.</p>
-              <p>Always combine with <code>--dry-run</code> to preview what the LLM selects before actually deleting:</p>
-              <pre style="margin:8px 0"><code><span class="c-cmd">twtr-cleaner delete tweets</span> <span class="c-flag">--filter</span> <span class="c-str">"your description"</span> <span class="c-flag">--llm-provider</span> openai <span class="c-flag">--dry-run</span></code></pre>
+              <p>Always combine with <code>--dry-run</code> and <code>--debug-llm</code> to preview what the LLM selects before actually deleting:</p>
+              <pre style="margin:8px 0"><code><span class="c-cmd">twtr-cleaner delete</span> <span class="c-flag">--type</span> tweets <span class="c-flag">--filter</span> <span class="c-str">"your description"</span> <span class="c-flag">--llm-provider</span> openai <span class="c-flag">--dry-run --debug-llm</span></code></pre>
+              <p><code>--debug-llm</code> prints a table for each batch showing every tweet and whether the LLM matched it — useful for iterating on your prompt.</p>
             </div>
           </div>
 
