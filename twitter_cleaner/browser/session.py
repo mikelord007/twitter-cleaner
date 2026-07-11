@@ -64,37 +64,70 @@ class TwitterSession:
         await self._ensure_logged_in()
         return self.page
 
+    async def _is_logged_in(self, timeout: int = 8000) -> bool:
+        """Positively confirm we're logged in.
+
+        Checking the URL alone isn't enough: an expired session often still
+        loads a status/home URL but in a logged-out state. The account switcher
+        / primary nav only render when actually authenticated, so we wait for
+        one of them to confirm.
+        """
+        page = self.page
+        if "login" in page.url or "i/flow" in page.url:
+            return False
+        try:
+            await page.locator(
+                '[data-testid="SideNav_AccountSwitcher_Button"], '
+                '[data-testid="AppTabBar_Home_Link"], '
+                '[data-testid="SideNav_NewTweet_Button"]'
+            ).first.wait_for(state="visible", timeout=timeout)
+            return True
+        except Exception:
+            return False
+
     async def _ensure_logged_in(self) -> None:
         page = self.page
         await page.goto("https://x.com/home", wait_until="domcontentloaded", timeout=30000)
         await asyncio.sleep(2)
 
-        if "login" in page.url or "i/flow/login" in page.url:
+        if not await self._is_logged_in():
             await self._manual_login()
 
     async def _manual_login(self) -> None:
         page = self.page
-        await page.goto("https://x.com/i/flow/login", wait_until="domcontentloaded", timeout=30000)
 
-        print("\n" + "-" * 60)
-        print("  Log in to Twitter/X in the browser window that just opened.")
-        print("  Complete any 2FA or verification steps as usual.")
-        print("  This window will close automatically once you're logged in.")
-        print("-" * 60 + "\n")
+        # If X already redirected us into the login flow, DON'T re-navigate:
+        # reloading the page out from under the user mid-interaction (e.g. right
+        # as they type their email) forces them to start over — that was the
+        # original refresh glitch. Only navigate to the login form when we're
+        # somewhere else (e.g. a logged-out home page).
+        if "login" not in page.url and "i/flow" not in page.url:
+            await page.goto("https://x.com/i/flow/login", wait_until="domcontentloaded", timeout=30000)
 
-        # Poll until the URL leaves the login flow (up to 5 minutes).
+        print("\n" + "=" * 64)
+        print("  LOGIN REQUIRED")
+        print("  ----------------------------------------------------------")
+        print("  You're not logged in. Log in to Twitter/X in the browser")
+        print("  window that just opened, then come back here — it continues")
+        print("  automatically once you're in.")
+        print("")
+        print("  TIP: Use the 'Sign in' form with your username/email +")
+        print("  password. 'Sign in with Google' often gets stuck in a")
+        print("  refresh loop because Google blocks automated browsers.")
+        print("  (If your X account only has Google sign-in, set a password")
+        print("  on X first at x.com/settings/password.)")
+        print("=" * 64 + "\n")
+
+        # Poll until we can positively confirm a logged-in session (up to 5 min).
+        # Use a short per-check timeout so the ~300 iterations stay near 5 min.
         for _ in range(300):
             await asyncio.sleep(1)
-            url = page.url
-            if "login" not in url and "i/flow" not in url and "x.com" in url:
+            if await self._is_logged_in(timeout=1000):
                 break
         else:
-            raise RuntimeError("Login timed out after 5 minutes.")
-
-        await asyncio.sleep(2)
-
-        if "login" in page.url or "i/flow" in page.url:
-            raise RuntimeError("Login did not complete -- please try again.")
+            raise RuntimeError(
+                "Login timed out after 5 minutes. Re-run the command and try again."
+            )
 
         print("Logged in. Session will persist in the Chrome profile.\n")
 

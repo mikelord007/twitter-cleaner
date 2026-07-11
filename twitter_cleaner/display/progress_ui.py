@@ -65,6 +65,12 @@ class DeletionProgress:
     def __exit__(self, *_) -> None:
         self._live.stop()
 
+    def stop(self) -> None:
+        """Stop the live display early, e.g. so a login prompt can be shown cleanly
+        instead of sitting underneath a frozen, misleading progress bar."""
+        if self._live.is_started:
+            self._live.stop()
+
     def update(self, stats_by_type: dict[str, ItemStats], overall: ItemStats) -> None:
         for t, task_id in self._type_tasks.items():
             s = stats_by_type.get(t, ItemStats())

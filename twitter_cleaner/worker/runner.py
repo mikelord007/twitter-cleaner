@@ -20,6 +20,22 @@ LONG_BREAK_MIN   = 180  # seconds
 LONG_BREAK_MAX   = 360  # seconds
 
 
+def _print_login_required(ui: DeletionProgress) -> None:
+    # Stop the live progress display first — otherwise this message ends up
+    # sitting next to (or under) a frozen, misleading percentage instead of
+    # clearly telling the user what to do.
+    ui.stop()
+    console.print(
+        "\n[bold yellow]⚠ Login required[/] — Twitter has ended your session.\n"
+        "[yellow]This usually means Twitter detected automation, rate-limited your IP, "
+        "or your session cookie expired.[/]\n"
+        "Progress is saved. To continue:\n"
+        "  1. Re-run the same command — you'll be prompted to log in again.\n"
+        "  2. Wait 15–30 minutes first if you suspect rate-limiting.\n"
+        "  3. Increase delays:  --min-delay 8 --max-delay 15\n"
+    )
+
+
 async def run_deletion(
     page: "Page",
     db: ProgressDB,
@@ -79,6 +95,10 @@ async def _run_dry(page, db, config, ui, item_types, before_date, after_date,
         row_type = row["type"]
         result = await _process_one(page, tweet_id, row_type, config)
 
+        if result == "blocked":
+            _print_login_required(ui)
+            return
+
         s = dry_run_by_type.setdefault(row_type, ItemStats())
         if result == "skipped":
             s.skipped += 1
@@ -136,15 +156,7 @@ async def _run_live(page, db, config, ui, item_types, before_date, after_date,
             result = await _process_one(page, tweet_id, row_type, config)
 
             if result == "blocked":
-                console.print(
-                    "\n[bold red]Twitter has ended your session.[/]\n"
-                    "[yellow]This usually means Twitter detected automation or rate-limited your IP.[/]\n"
-                    "Progress is saved. Try the following:\n"
-                    "  1. Wait 15–30 minutes before retrying.\n"
-                    "  2. Increase delays:  --min-delay 8 --max-delay 15\n"
-                    "  3. If using --no-stealth, remove it to re-enable long pauses.\n"
-                    "  4. Log in again manually when you rerun the command.\n"
-                )
+                _print_login_required(ui)
                 return
             elif result == "done":
                 db.mark_done(tweet_id, row_type)
@@ -227,8 +239,39 @@ def _apply_filters(db, batch, before_date, after_date, llm_filter, llm_descripti
         filtered.append(row)
 
     if llm_filter and filtered:
+        from twitter_cleaner.filters.llm_filter import CLASSIFY_BATCH_SIZE
+        from rich.progress import BarColumn, MofNCompleteColumn, Progress, SpinnerColumn, TextColumn
+
+        total = len(filtered)
         tweet_texts = [row["tweet_text"] or "" for row in filtered]
-        matches = llm_filter.classify_batch(tweet_texts, llm_description)
+        n_batches = (total + CLASSIFY_BATCH_SIZE - 1) // CLASSIFY_BATCH_SIZE
+        from twitter_cleaner.filters.llm_filter import DEBUG_LOG_FILE
+        debug_mode = hasattr(llm_filter, '_debug') and llm_filter._debug
+        console.print(
+            f"[cyan]Classifying {total} items with LLM "
+            f"({n_batches} batch{'es' if n_batches != 1 else ''} of up to {CLASSIFY_BATCH_SIZE})...[/]"
+        )
+        if debug_mode:
+            console.print(f"[dim]Debug output → {DEBUG_LOG_FILE.resolve()}[/]")
+
+        with Progress(
+            SpinnerColumn(),
+            TextColumn("[bold]{task.description}"),
+            BarColumn(),
+            MofNCompleteColumn(),
+            console=console,
+            transient=True,
+        ) as progress:
+            task = progress.add_task("Classifying", total=total)
+
+            def on_progress(done: int, _total: int) -> None:
+                progress.update(task, completed=done)
+
+            matches = llm_filter.classify_batch(tweet_texts, llm_description, on_progress=on_progress)
+
+        matched = sum(matches)
+        console.print(f"[cyan]Classification done — {matched}/{total} matched.[/]")
+
         result = []
         for row, match in zip(filtered, matches):
             if match:

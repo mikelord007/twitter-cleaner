@@ -12,6 +12,42 @@ ActionResult = Literal["done", "skipped", "failed", "blocked"]
 def _is_login_page(url: str) -> bool:
     return "login" in url or "i/flow/login" in url or "i/flow/signup" in url
 
+
+# X doesn't always redirect an expired session to a login URL — for a public
+# tweet it just serves the logged-out view with a "Sign in" bar at the bottom.
+# Detecting that reliably is tricky: we must NOT mistake a perfectly good logged-in
+# session for a logged-out one, or we'd block every deletion. So we require BOTH
+# signals: the logged-in sidebar/nav is absent AND X's explicit sign-in UI is
+# present. If any logged-in nav element exists, we're logged in — full stop.
+_LOGGED_IN_SELECTORS = [
+    '[data-testid="SideNav_AccountSwitcher_Button"]',
+    '[data-testid="AppTabBar_Home_Link"]',
+    '[data-testid="SideNav_NewTweet_Button"]',
+]
+_LOGGED_OUT_SELECTORS = [
+    '[data-testid="loginButton"]',
+    '[data-testid="signupButton"]',
+]
+
+
+async def _is_logged_out(page: Page) -> bool:
+    # Any logged-in nav element present → definitely logged in, never blocked.
+    for sel in _LOGGED_IN_SELECTORS:
+        try:
+            if await page.locator(sel).count() > 0:
+                return False
+        except Exception:
+            pass
+    # Only treat as logged out when X's explicit sign-in/sign-up UI is present.
+    for sel in _LOGGED_OUT_SELECTORS:
+        try:
+            if await page.locator(sel).count() > 0:
+                return True
+        except Exception:
+            pass
+    return False
+
+
 _UNAVAILABLE_TEXTS = [
     "This Tweet is unavailable",
     "This post is unavailable",
@@ -53,6 +89,9 @@ async def delete_tweet(
         return "skipped"
 
     await asyncio.sleep(1.5)
+
+    if await _is_logged_out(page):
+        return "blocked"
 
     if await _is_unavailable(page):
         return "skipped"
@@ -114,6 +153,9 @@ async def undo_retweet(
 
     await asyncio.sleep(1.5)
 
+    if await _is_logged_out(page):
+        return "blocked"
+
     if await _is_unavailable(page):
         return "skipped"
 
@@ -171,6 +213,9 @@ async def unlike_tweet(
         return "skipped"
 
     await asyncio.sleep(1.5)
+
+    if await _is_logged_out(page):
+        return "blocked"
 
     if await _is_unavailable(page):
         return "skipped"
