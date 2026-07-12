@@ -70,6 +70,37 @@ def _classify(tweet: dict) -> TweetType:
     return TweetType.TWEET
 
 
+def _latest_edit_id(tweet: dict) -> str | None:
+    """Return the id of the current live version of an edited tweet, if this entry has edit history."""
+    edit_info = tweet.get("edit_info") or {}
+    if "initial" in edit_info:
+        chain = edit_info["initial"].get("editTweetIds")
+    elif "edit" in edit_info:
+        chain = edit_info["edit"].get("editControlInitial", {}).get("editTweetIds")
+    else:
+        chain = None
+    return chain[-1] if chain else None
+
+
+def find_superseded_tweet_ids(archive_dir: Path) -> set[str]:
+    """Return ids of older edit versions that a newer version has since replaced.
+
+    These may already be queued in the progress DB from a parse run before edit-chain
+    filtering existed; callers should remove them so 'delete' doesn't attempt them."""
+    stale: set[str] = set()
+    parts = sorted(archive_dir.glob("tweets*.js"))
+    for path in parts:
+        for entry in _load_js_file(path):
+            tweet = entry.get("tweet", entry)
+            tweet_id = tweet.get("id")
+            if not tweet_id:
+                continue
+            latest_id = _latest_edit_id(tweet)
+            if latest_id is not None and latest_id != tweet_id:
+                stale.add(tweet_id)
+    return stale
+
+
 def parse_tweets(archive_dir: Path) -> Iterator[TweetRecord]:
     # Discover all tweet part files: tweets.js, tweets-part1.js, etc.
     parts = sorted(archive_dir.glob("tweets*.js"))
@@ -78,8 +109,15 @@ def parse_tweets(archive_dir: Path) -> Iterator[TweetRecord]:
         for i, entry in enumerate(entries):
             tweet = entry.get("tweet", entry)
             try:
+                tweet_id = tweet["id"]
+                # Edited tweets appear once per historical version, all sharing one
+                # editTweetIds chain. Only the last id in the chain is the live tweet
+                # with a delete button — older versions 404/have nothing to click.
+                latest_id = _latest_edit_id(tweet)
+                if latest_id is not None and latest_id != tweet_id:
+                    continue
                 yield TweetRecord(
-                    id=tweet["id"],
+                    id=tweet_id,
                     tweet_type=_classify(tweet),
                     text=tweet.get("full_text", ""),
                     created_at=tweet.get("created_at", ""),

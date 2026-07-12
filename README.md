@@ -305,3 +305,4 @@ Browser tests intercept `https://x.com/**` at the network layer and serve local 
 - **Session cookies** are saved to `.twitter_cleaner/session.json` so you only need to log in once per session expiry.
 - The `.twitter_cleaner/` directory and `data/` directory are gitignored — your credentials and archive data won't be committed.
 - LLM filtering sends tweet text to the API of your chosen provider. Don't use it if your tweets contain sensitive content you don't want leaving your machine — delete everything without filtering instead.
+- **Edited tweets**: your archive stores one entry per historical edit version, but only the latest version has a delete button on X — older versions can't be deleted directly. `twtr-cleaner parse` automatically skips older versions and only queues the current, deletable one.

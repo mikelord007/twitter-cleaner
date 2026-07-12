@@ -194,7 +194,11 @@ def parse(archive_dir: Path):
     """Load your Twitter archive into the progress database."""
     import sqlite3
 
-    from twitter_cleaner.archive.parser import parse_likes, parse_tweets
+    from twitter_cleaner.archive.parser import (
+        find_superseded_tweet_ids,
+        parse_likes,
+        parse_tweets,
+    )
     from twitter_cleaner.store.progress_db import ProgressDB
 
     # Check for archive files before doing anything else.
@@ -232,6 +236,11 @@ def parse(archive_dir: Path):
     tweet_new, tweet_backfilled = db.bulk_insert_pending(tweet_rows) if tweet_rows else (0, 0)
     like_new, like_backfilled = db.bulk_insert_pending(like_rows) if like_rows else (0, 0)
 
+    # Remove older edit versions that a previous parse (before edit-chain filtering
+    # existed) may have already queued — they have no delete button on X.
+    stale_ids = find_superseded_tweet_ids(archive_dir)
+    stale_removed = db.remove_stale_ids(list(stale_ids))
+
     null_in_db = db._conn.execute("SELECT COUNT(*) FROM items WHERE tweet_date IS NULL").fetchone()[0]
     sample_like = db._conn.execute("SELECT id, tweet_date FROM items WHERE type='like' LIMIT 1").fetchone()
 
@@ -239,6 +248,8 @@ def parse(archive_dir: Path):
     console.print(f"[green]Parsed {len(tweet_rows)} tweets/retweets/replies, {len(like_rows)} likes.[/]")
     console.print(f"[green]New records added: {tweet_new + like_new}[/]")
     console.print(f"[dim]Backfilled: {tweet_backfilled + like_backfilled}  |  Likes with no derivable date: {likes_no_date}  |  Still NULL in DB: {null_in_db}[/]")
+    if stale_removed:
+        console.print(f"[yellow]Removed {stale_removed} stale queued item(s) from superseded tweet edits.[/]")
     if sample_like:
         console.print(f"[dim]Sample like — id: {sample_like['id']}  tweet_date: {sample_like['tweet_date']!r}[/]")
     console.print("[dim]Run 'twtr-cleaner status' to see full counts.[/]")

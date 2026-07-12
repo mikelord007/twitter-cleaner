@@ -305,3 +305,38 @@ class TestResetStatus:
         db.bulk_insert_pending([_row("1", "tweet")])
         count = db.reset_status(None, "failed")
         assert count == 0
+
+
+class TestRemoveStaleIds:
+    def test_removes_pending_row(self, db):
+        db.bulk_insert_pending([_row("1", "tweet")])
+        removed = db.remove_stale_ids(["1"])
+        assert removed == 1
+        assert db.stats().total == 0
+
+    def test_removes_failed_row(self, db):
+        db.bulk_insert_pending([_row("1", "tweet")])
+        db.mark_failed("1", "tweet", "e")
+        removed = db.remove_stale_ids(["1"])
+        assert removed == 1
+
+    def test_leaves_done_row_alone(self, db):
+        db.bulk_insert_pending([_row("1", "tweet")])
+        db.mark_done("1", "tweet")
+        removed = db.remove_stale_ids(["1"])
+        assert removed == 0
+        assert db.stats().done == 1
+
+    def test_only_removes_matching_ids(self, db):
+        db.bulk_insert_pending([_row("1", "tweet"), _row("2", "tweet")])
+        removed = db.remove_stale_ids(["1"])
+        assert removed == 1
+        assert db.stats().total == 1
+
+    def test_empty_list_returns_zero(self, db):
+        db.bulk_insert_pending([_row("1", "tweet")])
+        assert db.remove_stale_ids([]) == 0
+        assert db.stats().total == 1
+
+    def test_nonexistent_id_returns_zero(self, db):
+        assert db.remove_stale_ids(["999"]) == 0

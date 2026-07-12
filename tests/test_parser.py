@@ -13,6 +13,7 @@ from twitter_cleaner.archive.parser import (
     _classify,
     _load_js_file,
     _strip_js_wrapper,
+    find_superseded_tweet_ids,
     parse_likes,
     parse_tweets,
 )
@@ -219,6 +220,90 @@ class TestParseTweets:
         self._write(archive_dir / "tweets.js", "tweets", entries)
         records = list(parse_tweets(archive_dir))
         assert records[0].created_at == ""
+
+    def test_unedited_tweet_with_single_id_chain_kept(self, archive_dir):
+        entries = [
+            {
+                "tweet": {
+                    "id": "100",
+                    "full_text": "hi",
+                    "entities": {},
+                    "edit_info": {"initial": {"editTweetIds": ["100"]}},
+                }
+            }
+        ]
+        self._write(archive_dir / "tweets.js", "tweets", entries)
+        records = list(parse_tweets(archive_dir))
+        assert [r.id for r in records] == ["100"]
+
+    def test_older_edit_version_skipped_in_favor_of_latest(self, archive_dir):
+        entries = [
+            {
+                "tweet": {
+                    "id": "200",
+                    "full_text": "original wording",
+                    "entities": {},
+                    "edit_info": {"initial": {"editTweetIds": ["200", "201"]}},
+                }
+            },
+            {
+                "tweet": {
+                    "id": "201",
+                    "full_text": "edited wording",
+                    "entities": {},
+                    "edit_info": {
+                        "edit": {
+                            "initialTweetId": "200",
+                            "editControlInitial": {"editTweetIds": ["200", "201"]},
+                        }
+                    },
+                }
+            },
+        ]
+        self._write(archive_dir / "tweets.js", "tweets", entries)
+        records = list(parse_tweets(archive_dir))
+        assert [r.id for r in records] == ["201"]
+        assert records[0].text == "edited wording"
+
+
+# ---------------------------------------------------------------------------
+# find_superseded_tweet_ids
+# ---------------------------------------------------------------------------
+
+class TestFindSupersededTweetIds:
+    def _write(self, path: Path, entries: list) -> None:
+        path.write_text(
+            f"window.YTD.tweets.part0 = {json.dumps(entries)}", encoding="utf-8"
+        )
+
+    def test_no_edits_returns_empty(self, archive_dir):
+        entries = [{"tweet": {"id": "1", "full_text": "hi", "entities": {}}}]
+        self._write(archive_dir / "tweets.js", entries)
+        assert find_superseded_tweet_ids(archive_dir) == set()
+
+    def test_old_edit_version_flagged_stale(self, archive_dir):
+        entries = [
+            {
+                "tweet": {
+                    "id": "200",
+                    "full_text": "original",
+                    "entities": {},
+                    "edit_info": {"initial": {"editTweetIds": ["200", "201"]}},
+                }
+            },
+            {
+                "tweet": {
+                    "id": "201",
+                    "full_text": "edited",
+                    "entities": {},
+                    "edit_info": {
+                        "edit": {"editControlInitial": {"editTweetIds": ["200", "201"]}}
+                    },
+                }
+            },
+        ]
+        self._write(archive_dir / "tweets.js", entries)
+        assert find_superseded_tweet_ids(archive_dir) == {"200"}
 
 
 # ---------------------------------------------------------------------------

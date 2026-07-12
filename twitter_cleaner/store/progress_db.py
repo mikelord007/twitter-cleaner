@@ -79,6 +79,21 @@ class ProgressDB:
         self._conn.commit()
         return new_rows, backfilled
 
+    def remove_stale_ids(self, ids: list[str]) -> int:
+        """Remove not-yet-actioned rows for ids that no longer belong in the queue
+        (e.g. an old edit version superseded by a newer one). Rows already 'done'
+        are left alone so history/counts stay accurate."""
+        if not ids:
+            return 0
+        placeholders = ",".join("?" * len(ids))
+        self._conn.execute(
+            f"DELETE FROM items WHERE id IN ({placeholders}) AND status IN ('pending', 'failed')",
+            ids,
+        )
+        removed = self._conn.execute("SELECT changes()").fetchone()[0]
+        self._conn.commit()
+        return removed
+
     def get_pending(
         self,
         item_types: list[str] | None = None,
