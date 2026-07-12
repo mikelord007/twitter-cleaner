@@ -2,6 +2,8 @@
 
 Delete your entire Twitter/X history — tweets, replies, retweets, quotes, and likes — using your data archive and browser automation. No API key required.
 
+> **⚠️ Use at your own risk.** This tool drives your account through a browser (Playwright) rather than X's official API. X's [Terms of Service](https://x.com/en/tos) prohibit accessing the service "by any means (automated or otherwise) other than through currently available, published interfaces provided by X," and X's [Authenticity policy](https://help.x.com/en/rules-and-policies/authenticity) separately prohibits "unauthorized automation." Violating these can lead to account restrictions or **permanent suspension**, independent of anything this tool does correctly or safely. Rate limiting and stealth pauses reduce but do not eliminate this risk. Use on an account you're prepared to lose, and consider running a small `--dry-run` batch first.
+
 ## How it works
 
 1. You download your Twitter data archive (or scrape your live profile) and point the tool at it.
