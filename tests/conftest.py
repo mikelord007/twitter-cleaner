@@ -25,6 +25,24 @@ def no_sleep(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
+# Isolation: never let a real API key leak into the test run.
+#
+# config.py calls load_dotenv() at import time, which walks *up* the directory
+# tree — so a developer's real .env (with OPENAI_API_KEY etc.) two levels up
+# silently poisons any test that asserts "no key → error". Clear the provider
+# keys for every test; tests that exercise env-var fallback set them explicitly.
+# ---------------------------------------------------------------------------
+
+_PROVIDER_ENV_VARS = ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "OPENROUTER_API_KEY")
+
+
+@pytest.fixture(autouse=True)
+def clean_llm_env(monkeypatch):
+    for var in _PROVIDER_ENV_VARS:
+        monkeypatch.delenv(var, raising=False)
+
+
+# ---------------------------------------------------------------------------
 # SQLite progress DB (in-memory via tmp_path)
 # ---------------------------------------------------------------------------
 
